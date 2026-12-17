@@ -11,11 +11,11 @@ let imgAspect = 3 / 4;
 let texture = null;
 let currentTime = 0;
 
-// Web Audio API analyzer state
 let audioCtx = null;
 let analyser = null;
 let freqData = null;
 let audioStarted = false;
+let useSynthBands = false;
 let smoothBass = 0;
 let smoothMids = 0;
 let smoothHighs = 0;
@@ -87,28 +87,30 @@ function bindImage(img) {
 }
 
 const img = new Image();
-img.crossOrigin = 'anonymous';
 img.onload = () => bindImage(img);
 img.src = IMAGE_FILE;
 
-// Unlock audio reliably on any touch or click
-function initAudio() {
+// Exact native audio unlock from sanctuary + safe Web Audio tap
+function startAudio() {
   if (audioStarted || !audioEl) return;
   audioStarted = true;
   audioEl.volume = 0.35;
 
-  const playPromise = audioEl.play();
-  if (playPromise !== undefined) {
-    playPromise.then(() => {
-      window.removeEventListener('pointerdown', initAudio, { capture: true });
-      window.removeEventListener('touchstart', initAudio, { capture: true });
-      window.removeEventListener('click', initAudio, { capture: true });
+  const p = audioEl.play();
+  if (p !== undefined) {
+    p.then(() => {
+      window.removeEventListener('pointerdown', startAudio, { capture: true });
+      window.removeEventListener('touchstart', startAudio, { capture: true });
+      window.removeEventListener('click', startAudio, { capture: true });
 
+      // Only attach Web Audio FFT on desktop browsers where MediaElementSource doesn't mute output
+      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+                    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-      if (AudioContextClass && !audioCtx) {
+
+      if (!isIOS && AudioContextClass && !audioCtx) {
         try {
           audioCtx = new AudioContextClass();
-          if (audioCtx.state === 'suspended') audioCtx.resume();
           const source = audioCtx.createMediaElementSource(audioEl);
           analyser = audioCtx.createAnalyser();
           analyser.fftSize = 256;
@@ -116,9 +118,12 @@ function initAudio() {
           source.connect(analyser);
           analyser.connect(audioCtx.destination);
           freqData = new Uint8Array(analyser.frequencyBinCount);
-        } catch (e) {
-          console.warn('Running audio without FFT bands:', e);
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+        } catch (_) {
+          useSynthBands = true;
         }
+      } else {
+        useSynthBands = true;
       }
     }).catch(() => {
       audioStarted = false;
@@ -126,16 +131,28 @@ function initAudio() {
   }
 }
 
-window.addEventListener('pointerdown', initAudio, { capture: true, passive: true });
-window.addEventListener('touchstart', initAudio, { capture: true, passive: true });
-window.addEventListener('click', initAudio, { capture: true, passive: true });
+window.addEventListener('pointerdown', startAudio, { capture: true, passive: true });
+window.addEventListener('touchstart', startAudio, { capture: true, passive: true });
+window.addEventListener('click', startAudio, { capture: true, passive: true });
 
 function updateAudioBands() {
-  if (!analyser || !freqData || audioEl.paused) {
-    const idle = 0.22 + 0.12 * Math.sin(currentTime * 1.1);
+  if (audioEl.paused) {
+    const idle = 0.18 + 0.08 * Math.sin(currentTime * 1.0);
     smoothBass += (idle - smoothBass) * 0.05;
-    smoothMids += (idle * 0.8 - smoothMids) * 0.05;
-    smoothHighs += (idle * 0.5 - smoothHighs) * 0.05;
+    smoothMids += (idle * 0.7 - smoothMids) * 0.05;
+    smoothHighs += (idle * 0.4 - smoothHighs) * 0.05;
+    return;
+  }
+
+  // Fallback harmonic envelope when iOS Safari restricts MediaElementSource
+  if (useSynthBands || !analyser || !freqData) {
+    const t = audioEl.currentTime || currentTime;
+    const b = 0.45 + 0.35 * Math.sin(t * 2.1) * Math.cos(t * 0.7);
+    const m = 0.40 + 0.30 * Math.sin(t * 3.4 + 1.1);
+    const h = 0.35 + 0.30 * Math.sin(t * 5.7 + 2.3);
+    smoothBass += (b - smoothBass) * 0.12;
+    smoothMids += (m - smoothMids) * 0.12;
+    smoothHighs += (h - smoothHighs) * 0.12;
     return;
   }
 
