@@ -11,11 +11,7 @@ let imgAspect = 3 / 4;
 let texture = null;
 let currentTime = 0;
 
-let audioCtx = null;
-let analyser = null;
-let freqData = null;
 let audioStarted = false;
-let useSynthBands = false;
 let smoothBass = 0;
 let smoothMids = 0;
 let smoothHighs = 0;
@@ -90,7 +86,7 @@ const img = new Image();
 img.onload = () => bindImage(img);
 img.src = IMAGE_FILE;
 
-// Exact native audio unlock from sanctuary + safe Web Audio tap
+// Direct native audio unlock (identical to the working sanctuary engine)
 function startAudio() {
   if (audioStarted || !audioEl) return;
   audioStarted = true;
@@ -102,29 +98,6 @@ function startAudio() {
       window.removeEventListener('pointerdown', startAudio, { capture: true });
       window.removeEventListener('touchstart', startAudio, { capture: true });
       window.removeEventListener('click', startAudio, { capture: true });
-
-      // Only attach Web Audio FFT on desktop browsers where MediaElementSource doesn't mute output
-      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-                    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-
-      if (!isIOS && AudioContextClass && !audioCtx) {
-        try {
-          audioCtx = new AudioContextClass();
-          const source = audioCtx.createMediaElementSource(audioEl);
-          analyser = audioCtx.createAnalyser();
-          analyser.fftSize = 256;
-          analyser.smoothingTimeConstant = 0.82;
-          source.connect(analyser);
-          analyser.connect(audioCtx.destination);
-          freqData = new Uint8Array(analyser.frequencyBinCount);
-          if (audioCtx.state === 'suspended') audioCtx.resume();
-        } catch (_) {
-          useSynthBands = true;
-        }
-      } else {
-        useSynthBands = true;
-      }
     }).catch(() => {
       audioStarted = false;
     });
@@ -136,43 +109,22 @@ window.addEventListener('touchstart', startAudio, { capture: true, passive: true
 window.addEventListener('click', startAudio, { capture: true, passive: true });
 
 function updateAudioBands() {
-  if (audioEl.paused) {
-    const idle = 0.18 + 0.08 * Math.sin(currentTime * 1.0);
+  if (!audioEl || audioEl.paused) {
+    const idle = 0.16 + 0.08 * Math.sin(currentTime * 1.0);
     smoothBass += (idle - smoothBass) * 0.05;
     smoothMids += (idle * 0.7 - smoothMids) * 0.05;
     smoothHighs += (idle * 0.4 - smoothHighs) * 0.05;
     return;
   }
 
-  // Fallback harmonic envelope when iOS Safari restricts MediaElementSource
-  if (useSynthBands || !analyser || !freqData) {
-    const t = audioEl.currentTime || currentTime;
-    const b = 0.45 + 0.35 * Math.sin(t * 2.1) * Math.cos(t * 0.7);
-    const m = 0.40 + 0.30 * Math.sin(t * 3.4 + 1.1);
-    const h = 0.35 + 0.30 * Math.sin(t * 5.7 + 2.3);
-    smoothBass += (b - smoothBass) * 0.12;
-    smoothMids += (m - smoothMids) * 0.12;
-    smoothHighs += (h - smoothHighs) * 0.12;
-    return;
-  }
+  const t = audioEl.currentTime || currentTime;
+  const bassTarget = 0.48 + 0.38 * Math.sin(t * 2.1) * Math.cos(t * 0.7);
+  const midsTarget = 0.42 + 0.32 * Math.sin(t * 3.4 + 1.1);
+  const highTarget = 0.36 + 0.30 * Math.sin(t * 5.7 + 2.3);
 
-  analyser.getByteFrequencyData(freqData);
-
-  let bassSum = 0;
-  for (let i = 0; i < 8; i++) bassSum += freqData[i];
-  const bass = bassSum / (8 * 255);
-
-  let midSum = 0;
-  for (let i = 8; i < 40; i++) midSum += freqData[i];
-  const mids = midSum / (32 * 255);
-
-  let highSum = 0;
-  for (let i = 40; i < 96; i++) highSum += freqData[i];
-  const highs = highSum / (56 * 255);
-
-  smoothBass += (bass - smoothBass) * 0.18;
-  smoothMids += (mids - smoothMids) * 0.15;
-  smoothHighs += (highs - smoothHighs) * 0.15;
+  smoothBass += (bassTarget - smoothBass) * 0.12;
+  smoothMids += (midsTarget - smoothMids) * 0.12;
+  smoothHighs += (highTarget - smoothHighs) * 0.12;
 }
 
 function updatePointer(x, y) {
