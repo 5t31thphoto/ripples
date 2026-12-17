@@ -91,43 +91,47 @@ img.crossOrigin = 'anonymous';
 img.onload = () => bindImage(img);
 img.src = IMAGE_FILE;
 
-// Unlock audio & wire up Web Audio FFT analyser on first user gesture
+// Unlock audio reliably on any touch or click
 function initAudio() {
   if (audioStarted || !audioEl) return;
   audioStarted = true;
   audioEl.volume = 0.35;
 
-  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-  if (AudioContextClass && !audioCtx) {
-    try {
-      audioCtx = new AudioContextClass();
-      const source = audioCtx.createMediaElementSource(audioEl);
-      analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 256;
-      analyser.smoothingTimeConstant = 0.82;
-      source.connect(analyser);
-      analyser.connect(audioCtx.destination);
-      freqData = new Uint8Array(analyser.frequencyBinCount);
-    } catch (e) {
-      console.warn('Web Audio analyser fallback:', e);
-    }
-  }
-
-  if (audioCtx && audioCtx.state === 'suspended') {
-    audioCtx.resume();
-  }
-
   const playPromise = audioEl.play();
   if (playPromise !== undefined) {
-    playPromise.catch(() => {
+    playPromise.then(() => {
+      window.removeEventListener('pointerdown', initAudio, { capture: true });
+      window.removeEventListener('touchstart', initAudio, { capture: true });
+      window.removeEventListener('click', initAudio, { capture: true });
+
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (AudioContextClass && !audioCtx) {
+        try {
+          audioCtx = new AudioContextClass();
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+          const source = audioCtx.createMediaElementSource(audioEl);
+          analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 256;
+          analyser.smoothingTimeConstant = 0.82;
+          source.connect(analyser);
+          analyser.connect(audioCtx.destination);
+          freqData = new Uint8Array(analyser.frequencyBinCount);
+        } catch (e) {
+          console.warn('Running audio without FFT bands:', e);
+        }
+      }
+    }).catch(() => {
       audioStarted = false;
     });
   }
 }
 
+window.addEventListener('pointerdown', initAudio, { capture: true, passive: true });
+window.addEventListener('touchstart', initAudio, { capture: true, passive: true });
+window.addEventListener('click', initAudio, { capture: true, passive: true });
+
 function updateAudioBands() {
   if (!analyser || !freqData || audioEl.paused) {
-    // Gentle meditative fallback pulse when silent
     const idle = 0.22 + 0.12 * Math.sin(currentTime * 1.1);
     smoothBass += (idle - smoothBass) * 0.05;
     smoothMids += (idle * 0.8 - smoothMids) * 0.05;
@@ -166,7 +170,6 @@ window.addEventListener('touchmove', e => {
 }, { passive: true });
 
 canvas.addEventListener('pointerdown', e => {
-  initAudio();
   const rect = canvas.getBoundingClientRect();
   drop.x = (e.clientX - rect.left) / rect.width;
   drop.y = (e.clientY - rect.top) / rect.height;
