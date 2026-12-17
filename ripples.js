@@ -1,4 +1,4 @@
-const IMAGE_FILE = './ripples.png';
+const IMAGE_FILE = './ripples.jpg';
 
 const canvas = document.getElementById('glcanvas');
 const gl = canvas.getContext('webgl', { alpha: false, antialias: true });
