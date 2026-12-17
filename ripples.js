@@ -11,6 +11,9 @@ let imgAspect = 3 / 4;
 let texture = null;
 let currentTime = 0;
 
+let audioCtx = null;
+let analyser = null;
+let freqData = null;
 let audioStarted = false;
 let smoothBass = 0;
 let smoothMids = 0;
@@ -86,27 +89,25 @@ const img = new Image();
 img.onload = () => bindImage(img);
 img.src = IMAGE_FILE;
 
-// Direct native audio unlock (identical to the working sanctuary engine)
-function startAudio() {
+function unlockAudio() {
   if (audioStarted || !audioEl) return;
   audioStarted = true;
-  audioEl.volume = 0.35;
+
+  try { audioEl.volume = 0.35; } catch (_) {}
 
   const p = audioEl.play();
-  if (p !== undefined) {
+  if (p && typeof p.then === 'function') {
     p.then(() => {
-      window.removeEventListener('pointerdown', startAudio, { capture: true });
-      window.removeEventListener('touchstart', startAudio, { capture: true });
-      window.removeEventListener('click', startAudio, { capture: true });
+      document.removeEventListener('click', unlockAudio);
+      document.removeEventListener('touchend', unlockAudio);
     }).catch(() => {
       audioStarted = false;
     });
   }
 }
 
-window.addEventListener('pointerdown', startAudio, { capture: true, passive: true });
-window.addEventListener('touchstart', startAudio, { capture: true, passive: true });
-window.addEventListener('click', startAudio, { capture: true, passive: true });
+document.addEventListener('click', unlockAudio);
+document.addEventListener('touchend', unlockAudio);
 
 function updateAudioBands() {
   if (!audioEl || audioEl.paused) {
